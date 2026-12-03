@@ -1,0 +1,16 @@
+name: live-systemd
+on:
+  workflow_dispatch:
+  push:
+    paths: ['test/live/**', 'internal/**', '.github/workflows/live.yml']
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq strace curl python3
+      - run: go build -o unitguard ./cmd/unitguard
+      - run: systemctl --version | head -1; ps -p 1 -o comm=
+      - run: sudo env UG=$PWD/unitguard bash test/live/run.sh

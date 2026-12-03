@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"syscall"
 	"time"
 )
 
@@ -31,6 +32,13 @@ func Run(ctx context.Context, argv []string, duration time.Duration) (Observatio
 	}, argv[1:]...)
 	cmd := exec.CommandContext(ctx, "strace", straceArgv...)
 	cmd.Stdout = nil // service output is not what we collect
+	// Run strace and the traced tree in their own process group. When the
+	// observation clock expires we kill the whole group: killing only strace
+	// would leave the daemon running, still holding strace's stderr pipe open,
+	// and Parse below would never see EOF.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return Observation{}, err

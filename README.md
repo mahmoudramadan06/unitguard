@@ -1,6 +1,6 @@
 # unitguard
 
-> **Status: experimental work in progress.** The `apply`/`rollback` path has **not been validated against a live systemd manager** — it is covered by mock-based tests and offline syntax checks only (see the testing matrix below). Do **not** run `apply` on a host or service you care about yet. The observation and generation stages (`observe`, `generate`) run locally and are safe to try.
+> **Status: experimental.** `apply` and `rollback` have now run end to end against a real systemd manager (a GitHub-hosted Ubuntu runner, systemd 259, one small HTTP service), see the testing matrix below. That is one environment and one simple service. Do **not** run `apply` on a host or service you care about until you have tried it on a non-critical one. The observation and generation stages (`observe`, `generate`) run locally and are safe to try.
 
 Generate and safely apply least-privilege systemd sandboxing from observed service behavior.
 
@@ -75,8 +75,8 @@ What has actually been executed (not just claimed):
 |---|---|
 | Unit tests: trace parser, ExecStart parser, policy synthesis, apply/rollback state machine (fake systemd), soundness checker | **Passing** (`go test ./...`) |
 | Real end-to-end offline pipeline: `observe` on a live traced process → `generate` → `systemd-analyze verify` accepting the result | **Passing** (systemd 249; this is a *syntax* check — it does not prove the service tolerates the directives) |
-| Apply/rollback against a **live systemd** (real restart, real dead-man timer, real rollback) | **Not yet tested** — needs a real Linux host or VM with systemd as PID 1 |
-| `systemd-analyze security` scoring | Not exercised; needs systemd ≥ 250 or a live bus |
+| Apply/rollback against a **live systemd** (real restart, real dead-man timer, real rollback): `test/live/run.sh`, run by the `live-systemd` workflow on a GitHub-hosted runner | **Passing** on one service: healthy apply, manual rollback, and a deliberately bad drop-in that is rolled back automatically. Not yet tested: the dead-man timer actually firing, a reboot mid-apply, multi-process services |
+| `systemd-analyze security` scoring | Printed by the live run (on the test service the exposure score dropped from 9.6 UNSAFE to 5.9 MEDIUM with the generated drop-in); not asserted by any test |
 
 The fake-systemd tests cover restart failure, inactive service, health failure, flapping detection, preflight abort, drop-in restoration and the guard arm/disarm — but they prove the state machine, not real systemd behavior. Directive semantics (`ReadWritePaths` under `strict`, drop-in reset behavior, start-limit handling) are modeled from the man pages, not yet confirmed on a live manager. **Run `apply` on a non-critical service first.**
 

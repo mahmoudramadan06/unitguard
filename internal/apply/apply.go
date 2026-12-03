@@ -120,12 +120,21 @@ func (a *Applier) Apply(ctx context.Context, unit string, dropin []byte, healthA
 		res.RolledBack = true
 		if rbErr := a.rollback(ctx, unit); rbErr != nil {
 			res.RollbackFailed = true
+			// Leave the dead-man timer armed: it is the remaining way back.
 			return res, errors.Join(cause, fmt.Errorf("rollback failed: %w", rbErr))
+		}
+		// Rolled back cleanly: cancel the timer so it neither fires later nor
+		// blocks the next apply on this unit (best effort).
+		if disarm != nil {
+			_ = disarm(ctx)
 		}
 		return res, cause
 	}
 
 	if err := a.writeDropin(unit, dropin); err != nil {
+		if disarm != nil {
+			_ = disarm(ctx)
+		}
 		return res, fmt.Errorf("write drop-in: %w", err) // nothing restarted yet; no rollback needed
 	}
 	if err := a.Systemd.DaemonReload(ctx); err != nil {

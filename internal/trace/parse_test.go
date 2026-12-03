@@ -90,3 +90,14 @@ func TestWritePrefixesCanonicalizesVarRun(t *testing.T) {
 		t.Errorf("expected /run in %v", got)
 	}
 }
+
+func TestParseReadlinkIsNotAWrite(t *testing.T) {
+	in := `1234 readlink("/proc/self/exe", "/usr/bin/python3", 4096) = 16
+1234 readlink("/usr/bin/python3", "python3.10", 4095) = 10
+1234 link("/tmp/a", "/tmp/b") = 0
+`
+	obs := Parse(strings.NewReader(in))
+	if len(obs.Writes) != 1 || obs.Writes[0] != "/tmp/a" {
+		t.Fatalf("writes = %v, want only /tmp/a", obs.Writes)
+	}
+}
