@@ -72,6 +72,65 @@ sleep 2
 check "service healthy after auto-rollback" $HC
 check "no leftover drop-in after auto-rollback" test ! -f /etc/systemd/system/$UNIT.d/override.conf
 
+# 4. dead-man timer: unitguard dies mid-apply, systemd must restore the old state on its own
+cat > /usr/local/bin/ug-hc <<'HCEOF'
+#!/bin/bash
+n=$(cat /tmp/ug-hc-n 2>/dev/null || echo 0); echo $((n+1)) > /tmp/ug-hc-n
+[ "$n" -ge 1 ] && sleep 600
+curl -fs http://127.0.0.1:18080/
+HCEOF
+chmod +x /usr/local/bin/ug-hc
+rm -f /tmp/ug-hc-n
+$UG apply --unit $UNIT --observation $WORK/obs.json --health-check /usr/local/bin/ug-hc --yes >/dev/null 2>&1 &
+APID=$!
+for i in $(seq 1 30); do [ -f /etc/systemd/system/$UNIT.d/override.conf ] && break; sleep 1; done
+check "drop-in written mid-apply" test -f /etc/systemd/system/$UNIT.d/override.conf
+kill -9 $APID 2>/dev/null; pkill -f ug-hc 2>/dev/null; sleep 1
+check "dead-man timer is armed" systemctl is-active unitguard-deadman-ugtest-service.timer
+echo "waiting for the dead-man timer to fire (up to 200s)"
+for i in $(seq 1 100); do [ -f /etc/systemd/system/$UNIT.d/override.conf ] || break; sleep 2; done
+check "dead-man timer removed the drop-in" test ! -f /etc/systemd/system/$UNIT.d/override.conf
+sleep 2
+check "service healthy after dead-man rollback" $HC
+
+# 5. multi-process service: a shell parent with a python child and a sleeper
+mkdir -p /var/lib/ugmulti
+cat > /usr/local/bin/ugmulti <<'MEOF'
+#!/bin/bash
+sleep 100000 &
+python3 -c '
+import http.server, socketserver
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        with open("/var/lib/ugmulti/hits", "a") as f: f.write("x\n")
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    def log_message(self, *a): pass
+socketserver.TCPServer.allow_reuse_address = True
+socketserver.TCPServer(("127.0.0.1", 18081), H).serve_forever()
+' &
+wait
+MEOF
+chmod +x /usr/local/bin/ugmulti
+cat > /etc/systemd/system/ugmulti.service <<'MUNIT'
+[Unit]
+Description=unitguard multi-process test service
+[Service]
+ExecStart=/usr/local/bin/ugmulti
+Restart=on-failure
+MUNIT
+systemctl daemon-reload
+HC2="curl -fs http://127.0.0.1:18081/"
+( sleep 2; for i in 1 2 3; do curl -fs http://127.0.0.1:18081/ >/dev/null || true; done ) &
+$UG observe --cmd "/usr/local/bin/ugmulti" --duration 6s --out $WORK/multi.json
+wait
+systemctl start ugmulti.service; sleep 1
+check "multi-process baseline healthy" $HC2
+if $UG apply --unit ugmulti.service --observation $WORK/multi.json --health-check "$HC2" --yes; then ok "multi-process apply"; else bad "multi-process apply"; fi
+check "multi-process service active after apply" systemctl is-active ugmulti.service
+check "multi-process health after apply" $HC2
+systemctl stop ugmulti.service || true
+rm -rf /etc/systemd/system/ugmulti.service /etc/systemd/system/ugmulti.service.d
+
 systemctl stop $UNIT || true
 rm -f /etc/systemd/system/$UNIT; systemctl daemon-reload
 echo "passed=$pass failed=$fail"
