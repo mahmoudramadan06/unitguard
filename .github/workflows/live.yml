@@ -2,7 +2,7 @@ name: live-systemd
 on:
   workflow_dispatch:
   push:
-    paths: ['test/live/**', 'internal/apply/**', '.github/workflows/live.yml']
+    paths: ['test/live/**', 'internal/**', '.github/workflows/live.yml']
 jobs:
   live:
     runs-on: ubuntu-latest
