@@ -4,7 +4,7 @@
 
 Generate and safely apply least-privilege systemd sandboxing from observed service behavior.
 
-`unitguard` traces what a service actually does with `strace` and turns that evidence into a systemd drop-in (`ProtectSystem`, `ReadWritePaths`, `RestrictAddressFamilies`, ...). Its apply stage is designed to be transactional: preflight health check, restart, post-checks, automatic rollback, and an independent dead-man timer that restores the previous state if `unitguard` crashes mid-apply. That apply machinery is implemented and mock-tested but **not yet validated on live systemd** — treat it as unproven until the testing matrix says otherwise.
+`unitguard` traces what a service actually does with `strace` and turns that evidence into a systemd drop-in (`ProtectSystem`, `ReadWritePaths`, `RestrictAddressFamilies`, ...). Its apply stage is designed to be transactional: preflight health check, restart, post-checks, automatic rollback, and an independent dead-man timer that restores the previous state if `unitguard` crashes mid-apply. That apply machinery is mock-tested and has been run once against a live systemd manager (see the testing matrix); treat it as lightly proven, not battle-tested.
 
 ## Why
 
@@ -78,7 +78,7 @@ What has actually been executed (not just claimed):
 | Apply/rollback against a **live systemd** (real restart, real dead-man timer, real rollback): `test/live/run.sh`, run by the `live-systemd` workflow on a GitHub-hosted runner | **Passing** on one service: healthy apply, manual rollback, and a deliberately bad drop-in that is rolled back automatically. Not yet tested: the dead-man timer actually firing, a reboot mid-apply, multi-process services |
 | `systemd-analyze security` scoring | Printed by the live run (on the test service the exposure score dropped from 9.6 UNSAFE to 5.9 MEDIUM with the generated drop-in); not asserted by any test |
 
-The fake-systemd tests cover restart failure, inactive service, health failure, flapping detection, preflight abort, drop-in restoration and the guard arm/disarm — but they prove the state machine, not real systemd behavior. Directive semantics (`ReadWritePaths` under `strict`, drop-in reset behavior, start-limit handling) are modeled from the man pages, not yet confirmed on a live manager. **Run `apply` on a non-critical service first.**
+The fake-systemd tests cover restart failure, inactive service, health failure, flapping detection, preflight abort, drop-in restoration and the guard arm/disarm — but they prove the state machine, not real systemd behavior. Directive semantics beyond the single live test service (`ReadWritePaths` under `strict`, drop-in reset behavior, start-limit handling) are modeled from the man pages. **Run `apply` on a non-critical service first.**
 
 The observation model has inherent blind spots: strace only sees code paths exercised during the trace, and its ptrace overhead slows the process, which can mask timing-dependent behavior. Re-run `observe` under realistic load, exercise reload/logrotation/failure paths while tracing, and treat the first days under a new drop-in as a soak period. A single health check right after restart cannot catch delayed failures (log rotation, DNS changes, cron-like paths).
 
