@@ -168,7 +168,14 @@ type SystemdRunGuard struct {
 func (g SystemdRunGuard) Arm(ctx context.Context, unit string, within time.Duration) (func(context.Context) error, error) {
 	ug := g.Unitguard
 	if ug == "" {
-		ug = "unitguard"
+		// systemd-run starts the command with a minimal environment, so a bare
+		// name is not found unless unitguard happens to be in its PATH. Use the
+		// absolute path of the running binary.
+		if exe, err := os.Executable(); err == nil {
+			ug = exe
+		} else {
+			ug = "unitguard"
+		}
 	}
 	name := "unitguard-deadman-" + strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
