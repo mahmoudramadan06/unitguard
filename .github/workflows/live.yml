@@ -13,4 +13,4 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq strace curl python3
       - run: go build -o unitguard ./cmd/unitguard
       - run: systemctl --version | head -1; ps -p 1 -o comm=
-      - run: sudo env UG=$PWD/unitguard ./test/live/run.sh
+      - run: sudo env UG=$PWD/unitguard bash test/live/run.sh
