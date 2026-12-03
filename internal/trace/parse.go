@@ -40,17 +40,16 @@ func unquote(s string) string {
 	return strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(s)
 }
 
+// mutatingCallRe matches filesystem-mutating syscalls by whole name, so that
+// read-only calls such as readlink( are not mistaken for link( or similar.
+var mutatingCallRe = regexp.MustCompile(`\b(mkdir|mkdirat|unlink|unlinkat|rename|renameat|renameat2|symlink|symlinkat|link|linkat|truncate|chmod|fchmodat|chown|fchownat|utimensat|mknodat|mknod)\(`)
+
 func isWriteCall(line string) bool {
 	if strings.Contains(line, "O_WRONLY") || strings.Contains(line, "O_RDWR") ||
 		strings.Contains(line, "O_CREAT") {
 		return true
 	}
-	for _, call := range []string{"mkdir(", "mkdirat(", "unlink(", "unlinkat(", "rename(", "renameat(", "symlink(", "symlinkat(", "link(", "linkat(", "truncate(", "chmod(", "fchmodat(", "chown(", "fchownat(", "utimensat(", "mknodat(", "mknod("} {
-		if strings.Contains(line, call) {
-			return true
-		}
-	}
-	return false
+	return mutatingCallRe.MatchString(line)
 }
 
 // Parse reads strace -f output and returns the observed behavior summary.
